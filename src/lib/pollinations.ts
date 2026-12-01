@@ -1,6 +1,6 @@
 /** Free image engines (no paid keys). Some reuse a base model with a style preset. */
 export const IMAGE_MODELS = [
-  { id: "flux", label: "Flux Schnell — متوازن وسريع", model: "flux", style: "" },
+  { id: "flux", label: "Salman Image — المحرك الموحّد", model: "flux", style: "highly detailed, sharp focus, professional lighting, high quality" },
   { id: "flux-realism", label: "Flux واقعي — صور فوتوغرافية", model: "flux", style: "ultra realistic photograph, DSLR, natural skin texture" },
   { id: "flux-anime", label: "Flux أنمي — رسوم يابانية", model: "flux", style: "anime style illustration, vibrant colors, studio quality" },
   { id: "flux-3d", label: "Flux ثلاثي الأبعاد — 3D", model: "flux", style: "3D render, octane render, pixar style" },
@@ -17,5 +17,5 @@ export function buildPollinationsUrl(prompt: string, seed?: number, modelId: Ima
   const full = m.style ? `${prompt}, ${m.style}` : prompt;
   const cleaned = full.replace(/\s+/g, " ").trim().slice(0, 450);
   const finalSeed = seed ?? Math.floor(Math.random() * 100_000);
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(cleaned)}?width=1024&height=1024&model=${m.model}&nologo=true&seed=${finalSeed}`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(cleaned)}?width=1024&height=1024&model=${m.model}&nologo=true&enhance=true&seed=${finalSeed}`;
 }

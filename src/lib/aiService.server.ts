@@ -73,7 +73,7 @@ const OPENROUTER_MODELS = [
 // نماذج مجانية تدعم قراءة الصور (Vision) على OpenRouter
 const OPENROUTER_VISION_MODELS = ["google/gemma-4-31b-it:free"];
 const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
-const GATEWAY_MODEL = "openai/gpt-5.6-sol";
+const GATEWAY_MODEL = "google/gemini-3-flash-preview";
 
 type ImagePart = { mimeType: string; data: string };
 type Msg = { role: "user" | "assistant"; content: string; images?: ImagePart[] };
@@ -189,7 +189,7 @@ function toOpenAIMessages(history: Msg[]) {
 }
 
 /** مهلة قصيرة لكل محرك: أي تأخر ينقل الطلب فوراً للمحرك التالي. */
-export const ENGINE_TIMEOUT_MS = 25_000;
+export const ENGINE_TIMEOUT_MS = 12_000;
 
 async function postJson(
   url: string,
@@ -327,7 +327,7 @@ async function tryGateway(
         model: GATEWAY_MODEL,
         messages: [{ role: "system", content: systemPrompt }, ...toOpenAIMessages(history)],
       },
-      hasImages(history) ? 90_000 : 60_000,
+      hasImages(history) ? 60_000 : 30_000,
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { choices?: { message?: unknown }[] };
@@ -391,27 +391,14 @@ export async function askSalmanAI(
     gateway: tryGateway,
   } as const;
 
-  // مع الصور: نستخدم فقط المحركات التي تدعم الرؤية
-  const order: EngineId[] = vision
+  // الأسرع أولاً، والمزود المختار يُجرَّب أولاً ثم تبديل فوري صامت لبقية المزودات عند البطء أو نفاد الحصة.
+  const fastOrder: EngineId[] = vision
     ? ["gemini", "openrouter", "gateway"]
-    : ["gemini", "openrouter", "groq", "gateway"];
+    : ["groq", "gemini", "openrouter", "gateway"];
   const chosen = preferredEngine(opts.engine);
-
-  // عند اختيار مزود محدد: نستخدمه وحده بلا تحويل تلقائي لمزود آخر.
-  if (chosen) {
-    const label = ENGINE_OPTIONS.find((e) => e.id === chosen)?.label.split(" (")[0] ?? chosen;
-    if (vision && chosen === "groq") {
-      throw new EngineError(`${label} لا يدعم قراءة الصور. اختر Gemini أو OpenRouter من القائمة.`);
-    }
-    let reply: string | null = null;
-    try {
-      reply = await engines[chosen](safeHistory, systemPrompt, grounded);
-    } catch {
-      reply = null;
-    }
-    if (reply) return reply;
-    throw new EngineError(`تعذّر الحصول على رد من ${label} حالياً. حاول مجدداً أو اختر مزوداً آخر.`);
-  }
+  const order = chosen && fastOrder.includes(chosen)
+    ? [chosen, ...fastOrder.filter((id) => id !== chosen)]
+    : fastOrder;
 
   for (const id of order) {
     try {

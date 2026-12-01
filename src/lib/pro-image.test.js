@@ -12,6 +12,9 @@ describe("image selection rules", () => {
   it("rejects a missing key", () => expect(proImageSchema.safeParse({prompt: "a tree", apiKey: ""}).success).toBe(false));
   it("keeps styles isolated between calls", () => { buildPollinationsUrl("a tree", 1, "flux-anime"); const plain = buildPollinationsUrl("a tree", 1, "flux"); expect(decodeURIComponent(plain)).not.toContain("anime style"); expect(new URL(plain).searchParams.get("model")).toBe("flux"); });
 });
+describe("unified image engine", () => {
+  it("uses a single engine id", async () => { const { UNIFIED_IMAGE_MODEL } = await import("./pro-image"); expect(UNIFIED_IMAGE_MODEL).toBe("flux"); });
+});
 describe("assistant product knowledge policy", () => {
   it("does not announce features in greetings", () => expect(APP_CONTEXT_POLICY.announceOnGreeting).toBe(false));
   it("does not announce features in ordinary conversation", () => expect(APP_CONTEXT_POLICY.announceInOrdinaryConversation).toBe(false));

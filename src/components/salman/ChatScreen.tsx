@@ -250,10 +250,77 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
 
   useEffect(() => () => {
     try { recorderRef.current?.stop(); } catch { /* تجاهل */ }
+    const sp = speechRef.current; speechRef.current = null;
+    try { sp?.rec.stop(); } catch { /* تجاهل */ }
     audioCleanupRef.current?.();
   }, []);
 
+  // المسار الأساسي: محرك التعرف الصوتي المدمج (مجاني وبلا حدود ولا يستهلك رصيد الذكاء الاصطناعي)
+  const speechRef = useRef<{ rec: any; finalText: string; interim: string; failed: boolean } | null>(null);
+
+  const startSpeech = (): boolean => {
+    const w = window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any };
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) return false;
+    let rec: any;
+    try { rec = new SR(); } catch { return false; }
+    rec.lang = /[\u0600-\u06FF]/.test(input) || document.documentElement.lang.startsWith("ar") ? "ar-SA" : navigator.language || "ar-SA";
+    rec.continuous = true;
+    rec.interimResults = true;
+    const state = { rec, finalText: "", interim: "", failed: false };
+    speechRef.current = state;
+    rec.onresult = (e: any) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        const t = r[0]?.transcript ?? "";
+        if (r.isFinal) state.finalText = (state.finalText + " " + t).replace(/\s+/g, " ").trim();
+        else interim += t;
+      }
+      state.interim = interim.trim();
+      setVoiceText([state.finalText, state.interim].filter(Boolean).join(" "));
+    };
+    rec.onerror = (e: any) => {
+      if (e?.error === "no-speech" || e?.error === "aborted") return;
+      state.failed = true;
+    };
+    // يعيد التشغيل تلقائياً عند توقف المحرك حتى يقرر المستخدم الإنهاء
+    rec.onend = () => {
+      if (speechRef.current === state && !state.failed) {
+        try { rec.start(); } catch { /* تجاهل */ }
+      } else if (speechRef.current === state && state.failed && !state.finalText) {
+        speechRef.current = null;
+        void startRecorder();
+      }
+    };
+    try { rec.start(); } catch { speechRef.current = null; return false; }
+    setVoiceText("");
+    setListening(true);
+    return true;
+  };
+
+  const finishSpeech = (mode: "cancel" | "accept" | "send") => {
+    const state = speechRef.current;
+    speechRef.current = null;
+    try { state?.rec.stop(); } catch { /* تجاهل */ }
+    setListening(false);
+    setVoiceText("");
+    if (!state || mode === "cancel") return;
+    const text = [state.finalText, state.interim].filter(Boolean).join(" ").trim();
+    if (!text) { toast.error("لم يُلتقط كلام، حاول مجدداً"); return; }
+    const merged = (input ? input.trimEnd() + " " : "") + text;
+    setInput(merged);
+    if (textareaRef.current) textareaRef.current.value = merged;
+    if (mode === "send") setTimeout(() => void handleSend(), 30);
+    else setTimeout(() => textareaRef.current?.focus(), 30);
+  };
+
   const startMic = async () => {
+    if (startSpeech()) return;
+    await startRecorder();
+  };
+
+  const startRecorder = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       toast.error("الجهاز لا يدعم التسجيل الصوتي");
       return;
@@ -322,6 +389,7 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
 
   const finishMic = async (mode: "cancel" | "accept" | "send") => {
     if (transcribing) return;
+    if (speechRef.current) { finishSpeech(mode); return; }
     const blob = await stopRecording();
     releaseAudio();
     if (mode === "cancel") {
@@ -346,7 +414,7 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
       form.append("file", new File([blob], `voice.${ext}`, { type: blob.type || "audio/webm" }));
       const res = await fetch("/api/transcribe", { method: "POST", body: form });
       const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-      if (!res.ok) throw new Error(data.error || "تعذّر تحويل الصوت إلى نص");
+      if (!res.ok) throw new Error("تعذّر التعرّف على الكلام، حاول مجدداً");
       const text = (data.text || "").trim();
       if (!text) throw new Error("لم أتمكن من فهم الكلام، حاول مجدداً");
       const merged = (input ? input.trimEnd() + " " : "") + text;

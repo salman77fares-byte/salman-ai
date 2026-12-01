@@ -4,6 +4,6 @@
 - [x] Validate generated sizes, masks and mobile display (APK/device installation not performed).
 
 # Assistant context and professional images
-- [ ] Add accurate app context with explicit greeting/help boundaries.
-- [ ] Add optional session-only OpenAI key and high-quality image generation, preserving free models and gallery controls.
-- [ ] Verify routing, generation handling and policy tests.
+- [x] Add accurate app context with explicit greeting/help boundaries.
+- [x] Add optional session-only OpenAI key and high-quality image generation, preserving free models and gallery controls.
+- [x] Verify routing, generation handling and policy tests.

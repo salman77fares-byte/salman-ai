@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { GeneratedImage } from "@/components/salman/GeneratedImage";
 import { Button } from "@/components/ui/button";
 import { addToGallery, loadGallery, modelLabel, removeFromGallery, type GalleryItem } from "@/lib/image-gallery";
-import { generateImageUrl } from "@/lib/pro-image";
+import { generateImageUrl, UNIFIED_IMAGE_MODEL } from "@/lib/pro-image";
 
 export const Route = createFileRoute("/gallery")({
   ssr: false,
@@ -37,7 +37,7 @@ function GalleryPage() {
       id: Date.now(),
       url,
       prompt: item.prompt,
-      model: item.model,
+      model: UNIFIED_IMAGE_MODEL,
       createdAt: Date.now(),
     };
     addToGallery(next);

@@ -1,8 +1,9 @@
+import { streamChatCompletion } from "@lovable.dev/ai-gateway";
 // src/lib/aiService.ts
 // نظام محركات متعاقب: Google Gemini -> OpenRouter -> Groq -> Lovable AI Gateway
 // كل محرك معزول تماماً؛ أي فشل (404/403/CORS/شبكة) ينتقل صامتاً للمحرك التالي.
 
-import { ENGINE_OPTIONS, type EngineId } from "@/lib/engines";
+import { engineOrder, type EngineId } from "@/lib/engines";
 import { buildSearchQuery, needsFreshInfo } from "@/lib/fresh-intent";
 import { appSystemContext } from "@/lib/app-context";
 
@@ -57,13 +58,6 @@ async function fetchLiveContext(query: string, origin?: string): Promise<string>
   }
 }
 
-// مفاتيح احتياطية مضمّنة لضمان عمل الخدمة حتى لو لم تُحمّل متغيرات البيئة.
-const FALLBACK_KEYS = {
-  gemini: "AQ.Ab8RN6Ia3pJBukWcrhouICMlcX5Z8_FKwuhC6JNfuugP3E9PxA",
-  openrouter: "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",
-  groq: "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",
-};
-
 const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-flash-latest"];
 const OPENROUTER_MODELS = [
   "google/gemma-4-31b-it:free",
@@ -72,8 +66,7 @@ const OPENROUTER_MODELS = [
 ];
 // نماذج مجانية تدعم قراءة الصور (Vision) على OpenRouter
 const OPENROUTER_VISION_MODELS = ["google/gemma-4-31b-it:free"];
-const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
-const GATEWAY_MODEL = "google/gemini-3-flash-preview";
+const GROQ_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"];
 
 type ImagePart = { mimeType: string; data: string };
 type Msg = { role: "user" | "assistant"; content: string; images?: ImagePart[] };
@@ -120,20 +113,10 @@ function extractImages(m: unknown): ImagePart[] {
 }
 
 function env(name: string): string {
-  const fromProcess =
-    typeof process !== "undefined" && process.env ? (process.env[name] ?? "") : "";
-  if (fromProcess) return fromProcess.trim();
-  try {
-    const value = (import.meta as unknown as { env?: Record<string, string> }).env?.[name];
-    return (value ?? "").trim();
-  } catch {
-    return "";
-  }
+  return process.env[name]?.trim() ?? "";
 }
-
 function keyFor(kind: "gemini" | "openrouter" | "groq"): string {
-  const upper = kind.toUpperCase();
-  return env(`${upper}_API_KEY`) || env(`VITE_${upper}_API_KEY`) || FALLBACK_KEYS[kind];
+  return env(`${kind.toUpperCase()}_API_KEY`);
 }
 
 /** استخراج نص متين من أي شكل للرسالة (نص، كائن، مصفوفة أجزاء). */
@@ -200,12 +183,14 @@ async function postJson(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    const text = await response.text();
+    return new Response(text, { status: response.status, headers: response.headers });
   } finally {
     clearTimeout(timer);
   }
@@ -239,11 +224,12 @@ async function tryGemini(
             ],
           })),
           // أداة البحث الحي المدمجة في Gemini (Google Search Grounding) — تُعطّل مع الصور
-          ...(vision ? {} : { tools: [{ google_search: {} }] }),
+          ...(grounded && !vision ? { tools: [{ google_search: {} }] } : {}),
           generationConfig: { temperature: 0.6, topP: 0.9, maxOutputTokens: 1400 },
         },
         vision ? 60_000 : ENGINE_TIMEOUT_MS,
       );
+      if ([401, 403, 429].includes(res.status)) return null;
       if (!res.ok) continue;
       const data = (await res.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
@@ -281,6 +267,7 @@ async function tryOpenAICompatible(
         },
         vision ? 60_000 : ENGINE_TIMEOUT_MS,
       );
+      if ([401, 403, 429].includes(res.status)) return null;
       if (!res.ok) continue;
       const data = (await res.json()) as { choices?: { message?: unknown }[] };
       const reply = extractText(data.choices?.[0]?.message);
@@ -311,34 +298,17 @@ const tryGroq = (history: Msg[], systemPrompt: string, _grounded = false) =>
     systemPrompt,
   );
 
-/** محرك أخير مضمون عبر بوابة Lovable AI. */
-async function tryGateway(
-  history: Msg[],
-  systemPrompt: string,
-  _grounded = false,
-): Promise<string | null> {
-  const key = env("LOVABLE_API_KEY");
-  if (!key) return null;
-  try {
-    const res = await postJson(
-      "https://ai.gateway.lovable.dev/v1/chat/completions",
-      { "Lovable-API-Key": key },
-      {
-        model: GATEWAY_MODEL,
-        messages: [{ role: "system", content: systemPrompt }, ...toOpenAIMessages(history)],
-      },
-      hasImages(history) ? 60_000 : 30_000,
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as { choices?: { message?: unknown }[] };
-    return extractText(data.choices?.[0]?.message) || null;
-  } catch {
-    return null;
+/** Gateway SDK consumes the native stream without timeouts or automatic replay. */
+async function tryGateway(history: Msg[], systemPrompt: string): Promise<string | null> {
+  const stream = await streamChatCompletion({
+    model: "google/gemini-3-flash-preview",
+    messages: [{ role: "system", content: systemPrompt }, ...toOpenAIMessages(history)],
+  });
+  let text = "";
+  for await (const event of stream) {
+    for (const choice of event.choices ?? []) text += choice.delta?.content ?? "";
   }
-}
-
-function preferredEngine(value?: string | null): EngineId | null {
-  return value && ENGINE_OPTIONS.some((e) => e.id === value) ? (value as EngineId) : null;
+  return text.trim() || null;
 }
 
 export async function askSalmanAI(
@@ -391,21 +361,15 @@ export async function askSalmanAI(
     gateway: tryGateway,
   } as const;
 
-  // الأسرع أولاً، والمزود المختار يُجرَّب أولاً ثم تبديل فوري صامت لبقية المزودات عند البطء أو نفاد الحصة.
-  const fastOrder: EngineId[] = vision
-    ? ["gemini", "openrouter", "gateway"]
-    : ["groq", "gemini", "openrouter", "gateway"];
-  const chosen = preferredEngine(opts.engine);
-  const order = chosen && fastOrder.includes(chosen)
-    ? [chosen, ...fastOrder.filter((id) => id !== chosen)]
-    : fastOrder;
+  const order = engineOrder(opts.engine, vision);
 
   for (const id of order) {
     try {
       const reply = await engines[id](safeHistory, systemPrompt, grounded);
       if (reply) return reply;
     } catch {
-      // انتقال صامت للمحرك التالي
+      // No replay after a gateway call; it is always the final fallback.
+      if (id === "gateway") break;
     }
   }
 

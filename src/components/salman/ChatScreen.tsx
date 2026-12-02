@@ -1,3 +1,4 @@
+import { speechConstructor, speechSnapshot, mergeDictation, type SpeechRecognizer } from "@/lib/voice-input";
 import { imageFileToDataUrl } from "@/lib/image-compress";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -225,213 +226,83 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
     }
   };
 
-  // نافذة التسجيل الصوتي: تسجيل كامل بالميكروفون (يعمل في المتصفح وتطبيق أندرويد)
-  // ثم تحويله إلى نص على الخادم عند الضغط على ✓ أو إرسال
+  // Browser/system recognition only: never send audio to an AI service.
   const [listening, setListening] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
   const [voiceText, setVoiceText] = useState("");
   const [voiceSeconds, setVoiceSeconds] = useState(0);
-  const barsRef = useRef<Array<HTMLSpanElement | null>>([]);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const audioCleanupRef = useRef<(() => void) | null>(null);
+  const speechRef = useRef<SpeechRecognizer | null>(null);
+  const speechBaseRef = useRef("");
+  const speechCompletedRef = useRef("");
+  const speechLatestRef = useRef("");
+  const speechTextRef = useRef("");
 
   useEffect(() => {
-    if (!listening || transcribing) return;
+    if (!listening) return;
     setVoiceSeconds(0);
-    const t = setInterval(() => setVoiceSeconds((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [listening, transcribing]);
-
-  const releaseAudio = () => {
-    audioCleanupRef.current?.();
-    audioCleanupRef.current = null;
-  };
+    const timer = setInterval(() => setVoiceSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [listening]);
 
   useEffect(() => () => {
-    try { recorderRef.current?.stop(); } catch { /* تجاهل */ }
-    const sp = speechRef.current; speechRef.current = null;
-    try { sp?.rec.stop(); } catch { /* تجاهل */ }
-    audioCleanupRef.current?.();
+    const rec = speechRef.current;
+    speechRef.current = null;
+    rec?.abort();
   }, []);
 
-  // المسار الأساسي: محرك التعرف الصوتي المدمج (مجاني وبلا حدود ولا يستهلك رصيد الذكاء الاصطناعي)
-  const speechRef = useRef<{ rec: any; finalText: string; interim: string; failed: boolean } | null>(null);
-
-  const startSpeech = (): boolean => {
-    const w = window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any };
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SR) return false;
-    let rec: any;
-    try { rec = new SR(); } catch { return false; }
-    rec.lang = /[\u0600-\u06FF]/.test(input) || document.documentElement.lang.startsWith("ar") ? "ar-SA" : navigator.language || "ar-SA";
-    rec.continuous = true;
-    rec.interimResults = true;
-    const state = { rec, finalText: "", interim: "", failed: false };
-    speechRef.current = state;
-    rec.onresult = (e: any) => {
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        const t = r[0]?.transcript ?? "";
-        if (r.isFinal) state.finalText = (state.finalText + " " + t).replace(/\s+/g, " ").trim();
-        else interim += t;
-      }
-      state.interim = interim.trim();
-      setVoiceText([state.finalText, state.interim].filter(Boolean).join(" "));
-    };
-    rec.onerror = (e: any) => {
-      if (e?.error === "no-speech" || e?.error === "aborted") return;
-      state.failed = true;
-    };
-    // يعيد التشغيل تلقائياً عند توقف المحرك حتى يقرر المستخدم الإنهاء
-    rec.onend = () => {
-      if (speechRef.current === state && !state.failed) {
-        try { rec.start(); } catch { /* تجاهل */ }
-      } else if (speechRef.current === state && state.failed && !state.finalText) {
-        speechRef.current = null;
-        void startRecorder();
-      }
-    };
-    try { rec.start(); } catch { speechRef.current = null; return false; }
-    setVoiceText("");
-    setListening(true);
-    return true;
-  };
-
-  const finishSpeech = (mode: "cancel" | "accept" | "send") => {
-    const state = speechRef.current;
+  const finishMic = (mode: "cancel" | "accept" | "send") => {
+    const rec = speechRef.current;
     speechRef.current = null;
-    try { state?.rec.stop(); } catch { /* تجاهل */ }
+    rec?.abort();
     setListening(false);
     setVoiceText("");
-    if (!state || mode === "cancel") return;
-    const text = [state.finalText, state.interim].filter(Boolean).join(" ").trim();
-    if (!text) { toast.error("لم يُلتقط كلام، حاول مجدداً"); return; }
-    const merged = (input ? input.trimEnd() + " " : "") + text;
-    setInput(merged);
-    if (textareaRef.current) textareaRef.current.value = merged;
-    if (mode === "send") setTimeout(() => void handleSend(), 30);
-    else setTimeout(() => textareaRef.current?.focus(), 30);
+    const text = mode === "cancel" ? speechBaseRef.current : mergeDictation(speechBaseRef.current, speechTextRef.current);
+    setInput(text);
+    if (textareaRef.current) textareaRef.current.value = text;
+    if (mode === "send" && text.trim()) setTimeout(() => void handleSend(), 30);
+    else if (mode !== "cancel") setTimeout(() => textareaRef.current?.focus(), 30);
   };
 
-  const startMic = async () => {
-    if (startSpeech()) return;
-    await startRecorder();
-  };
-
-  const startRecorder = async () => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      toast.error("الجهاز لا يدعم التسجيل الصوتي");
+  const startMic = () => {
+    const Ctor = speechConstructor();
+    if (!Ctor) {
+      toast.error("الكتابة الصوتية المدمجة غير متاحة هنا. استخدم مايك لوحة المفاتيح أو افتح التطبيق في Chrome.");
       return;
     }
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch {
-      toast.error("يرجى السماح بالوصول إلى الميكروفون");
-      return;
-    }
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) =>
-      MediaRecorder.isTypeSupported?.(m),
-    );
-    const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-    chunksRef.current = [];
-    rec.ondataavailable = (e) => {
-      if (e.data.size) chunksRef.current.push(e.data);
+    const rec = new Ctor();
+    speechRef.current = rec;
+    speechBaseRef.current = textareaRef.current?.value ?? input;
+    speechCompletedRef.current = "";
+    speechLatestRef.current = "";
+    speechTextRef.current = "";
+    rec.lang = document.documentElement.lang.startsWith("ar") ? "ar-SA" : navigator.language;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (event) => {
+      speechLatestRef.current = speechSnapshot(event);
+      const transcript = mergeDictation(speechCompletedRef.current, speechLatestRef.current);
+      speechTextRef.current = transcript;
+      setVoiceText(transcript);
+      const text = mergeDictation(speechBaseRef.current, transcript);
+      setInput(text);
+      if (textareaRef.current) textareaRef.current.value = text;
     };
-    rec.start(250);
-    recorderRef.current = rec;
-
-    // موجة صوتية حيّة من نفس الميكروفون عبر Web Audio API
-    let raf = 0;
-    let ctx: AudioContext | null = null;
-    try {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      ctx = new Ctx();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
-      ctx.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        analyser.getByteFrequencyData(data);
-        barsRef.current.forEach((bar, i) => {
-          if (!bar) return;
-          const v = data[(i + 1) % data.length] ?? 0;
-          bar.style.height = `${Math.max(12, Math.min(100, (v / 255) * 130))}%`;
-        });
-        raf = requestAnimationFrame(tick);
-      };
-      tick();
-    } catch {
-      /* الموجة اختيارية */
-    }
-    audioCleanupRef.current = () => {
-      cancelAnimationFrame(raf);
-      stream.getTracks().forEach((t) => t.stop());
-      void ctx?.close();
+    rec.onerror = (event) => {
+      if (event.error === "no-speech" || event.error === "aborted") return;
+      speechRef.current = null;
+      rec.abort();
+      setListening(false);
+      toast.error(event.error === "not-allowed" ? "يرجى السماح باستخدام الميكروفون." : "خدمة الكلام المدمجة غير متاحة حالياً؛ يمكنك استخدام مايك لوحة المفاتيح.");
     };
-    setVoiceText("");
-    setListening(true);
+    rec.onend = () => {
+      if (speechRef.current !== rec) return;
+      speechCompletedRef.current = speechTextRef.current;
+      speechLatestRef.current = "";
+      try { rec.start(); } catch { speechRef.current = null; setListening(false); }
+    };
+    try { rec.start(); setVoiceText(""); setListening(true); }
+    catch { speechRef.current = null; toast.error("تعذّر بدء الكتابة الصوتية. تحقق من إذن الميكروفون."); }
   };
-
-  const stopRecording = () =>
-    new Promise<Blob>((resolve) => {
-      const rec = recorderRef.current;
-      recorderRef.current = null;
-      if (!rec || rec.state === "inactive") {
-        resolve(new Blob(chunksRef.current));
-        return;
-      }
-      rec.onstop = () => resolve(new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" }));
-      rec.stop();
-    });
-
-  const finishMic = async (mode: "cancel" | "accept" | "send") => {
-    if (transcribing) return;
-    if (speechRef.current) { finishSpeech(mode); return; }
-    const blob = await stopRecording();
-    releaseAudio();
-    if (mode === "cancel") {
-      setListening(false);
-      return;
-    }
-    if (blob.size < 500) {
-      setListening(false);
-      toast.error("لم يُلتقط صوت، حاول مجدداً");
-      return;
-    }
-    if (!navigator.onLine) {
-      setListening(false);
-      toast.error("لا يوجد اتصال بالإنترنت. يرجى الاتصال لتحويل الصوت إلى نص.");
-      return;
-    }
-    setTranscribing(true);
-    setVoiceText("جارِ تحويل الصوت إلى نص...");
-    try {
-      const ext = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
-      const form = new FormData();
-      form.append("file", new File([blob], `voice.${ext}`, { type: blob.type || "audio/webm" }));
-      const res = await fetch("/api/transcribe", { method: "POST", body: form });
-      const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-      if (!res.ok) throw new Error("تعذّر التعرّف على الكلام، حاول مجدداً");
-      const text = (data.text || "").trim();
-      if (!text) throw new Error("لم أتمكن من فهم الكلام، حاول مجدداً");
-      const merged = (input ? input.trimEnd() + " " : "") + text;
-      setInput(merged);
-      if (textareaRef.current) textareaRef.current.value = merged;
-      if (mode === "send") setTimeout(() => void handleSend(), 30);
-      else setTimeout(() => textareaRef.current?.focus(), 30);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر تحويل الصوت إلى نص");
-    } finally {
-      setTranscribing(false);
-      setListening(false);
-      setVoiceText("");
-    }
-  };
-
-  const toggleMic = () => (listening ? void finishMic("accept") : void startMic());
+  const toggleMic = () => listening ? finishMic("accept") : startMic();
 
   const handleStop = () => {
     stopGenerationRef.current = true;
@@ -906,23 +777,13 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
               <button
                 type="button"
                 onClick={() => finishMic("cancel")}
-                disabled={transcribing}
                 aria-label="إلغاء التسجيل"
                 className="flex size-10 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-slate-300 hover:text-white"
               >
                 <X className="size-4" />
               </button>
               <div className="flex min-w-0 flex-1 flex-col items-center gap-1">
-                <div className="flex h-6 items-end gap-0.5" aria-hidden>
-                  {Array.from({ length: 18 }).map((_, i) => (
-                    <span
-                      key={i}
-                      ref={(el) => { barsRef.current[i] = el; }}
-                      className="w-1 rounded-full bg-[#2dd4bf] transition-[height] duration-75"
-                      style={{ height: "12%" }}
-                    />
-                  ))}
-                </div>
+                <Mic className="size-5 text-primary motion-safe:animate-pulse" aria-hidden />
                 <p dir="auto" className="w-full truncate text-center text-xs text-slate-300">
                   {voiceText || "جاري الاستماع..."} <span className="text-slate-500">· {Math.floor(voiceSeconds / 60)}:{String(voiceSeconds % 60).padStart(2, "0")}</span>
                 </p>
@@ -930,16 +791,14 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
               <button
                 type="button"
                 onClick={() => finishMic("accept")}
-                disabled={transcribing}
                 aria-label="اعتماد النص"
                 className="flex size-10 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-[#2dd4bf] hover:bg-slate-700"
               >
-                {transcribing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                <Check className="size-4" />
               </button>
               <button
                 type="button"
                 onClick={() => finishMic("send")}
-                disabled={transcribing}
                 aria-label="إرسال الصوت"
                 className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#2dd4bf] text-slate-950 hover:bg-[#26b8a5]"
               >

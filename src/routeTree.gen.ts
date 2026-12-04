@@ -20,7 +20,6 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiImagesRouteImport } from './routes/api/images'
-import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
 import { Route as AuthNativeRouteImport } from './routes/auth_.native'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
@@ -81,11 +80,6 @@ const ApiImagesRoute = ApiImagesRouteImport.update({
   path: '/api/images',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiTranscribeRoute = ApiTranscribeRouteImport.update({
-  id: '/api/transcribe',
-  path: '/api/transcribe',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthNativeRoute = AuthNativeRouteImport.update({
   id: '/auth_/native',
   path: '/auth/native',
@@ -119,7 +113,6 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/images': typeof ApiImagesRoute
-  '/api/transcribe': typeof ApiTranscribeRoute
   '/auth/native': typeof AuthNativeRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat/': typeof ChatIndexRoute
@@ -136,7 +129,6 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/images': typeof ApiImagesRoute
-  '/api/transcribe': typeof ApiTranscribeRoute
   '/auth/native': typeof AuthNativeRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat': typeof ChatIndexRoute
@@ -155,7 +147,6 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/images': typeof ApiImagesRoute
-  '/api/transcribe': typeof ApiTranscribeRoute
   '/auth_/native': typeof AuthNativeRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat/': typeof ChatIndexRoute
@@ -175,7 +166,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/api/chat'
     | '/api/images'
-    | '/api/transcribe'
     | '/auth/native'
     | '/chat/$conversationId'
     | '/chat/'
@@ -192,7 +182,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/api/chat'
     | '/api/images'
-    | '/api/transcribe'
     | '/auth/native'
     | '/chat/$conversationId'
     | '/chat'
@@ -210,7 +199,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/api/chat'
     | '/api/images'
-    | '/api/transcribe'
     | '/auth_/native'
     | '/chat/$conversationId'
     | '/chat/'
@@ -229,7 +217,6 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiImagesRoute: typeof ApiImagesRoute
-  ApiTranscribeRoute: typeof ApiTranscribeRoute
   AuthNativeRoute: typeof AuthNativeRoute
   ApiPublicSearchRoute: typeof ApiPublicSearchRoute
 }
@@ -313,13 +300,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiImagesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/transcribe': {
-      id: '/api/transcribe'
-      path: '/api/transcribe'
-      fullPath: '/api/transcribe'
-      preLoaderRoute: typeof ApiTranscribeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/auth_/native': {
       id: '/auth_/native'
       path: '/auth/native'
@@ -375,7 +355,6 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   ApiChatRoute: ApiChatRoute,
   ApiImagesRoute: ApiImagesRoute,
-  ApiTranscribeRoute: ApiTranscribeRoute,
   AuthNativeRoute: AuthNativeRoute,
   ApiPublicSearchRoute: ApiPublicSearchRoute,
 }

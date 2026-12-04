@@ -161,9 +161,9 @@ function toOpenAIMessages(history: Msg[]) {
     return {
       role: m.role,
       content: [
-        { type: "text", text: m.content || "حلّل هذه الصورة واشرح محتواها بدقة." },
+        { type: "text" as const, text: m.content || "حلّل هذه الصورة واشرح محتواها بدقة." },
         ...m.images.map((img) => ({
-          type: "image_url",
+          type: "image_url" as const,
           image_url: { url: `data:${img.mimeType};base64,${img.data}` },
         })),
       ],

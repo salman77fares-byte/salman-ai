@@ -12,4 +12,4 @@
 - [x] Use built-in dictation with direct text updates and no AI transcription fallback.
 - [x] Add provider fallback, shorten external-provider waits and remove embedded credentials.
 - [x] Unify image creation and regeneration without API-key input; retain old gallery entries.
-- [ ] Verify voice behavior, four provider paths, image controls and gallery retention.
+- [x] Verify voice behavior, four provider paths, image controls and gallery retention.

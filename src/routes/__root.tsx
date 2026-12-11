@@ -15,6 +15,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ThemeProvider } from "../lib/theme";
 import { Toaster } from "@/components/ui/sonner";
 import { NetworkBanner } from "@/components/salman/NetworkBanner";
+import { NativeExperience } from "@/components/salman/NativeExperience";
 import { NativeAuthBridge } from "@/components/salman/NativeAuthBridge";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -178,50 +179,6 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
-    const purgeBadge = () => {
-      const selectors = [
-        "#gptengineer-badge",
-        "gptengineer-badge",
-        "lovable-badge",
-        '[id*="gptengineer"]',
-        '[class*="lovable"]',
-        '[id*="lovable"]',
-        'iframe[src*="gptengineer"]',
-        'iframe[src*="lovable"]',
-      ];
-      selectors.forEach((selector) => {
-        document.querySelectorAll(selector).forEach((el) => el.remove());
-      });
-
-      document.querySelectorAll("*").forEach((el) => {
-        const name = el.tagName.toLowerCase();
-        if (name.includes("lovable") || name.includes("gptengineer")) {
-          el.remove();
-        } else if (el.shadowRoot) {
-          const shadowBadge = el.shadowRoot.querySelector(
-            '#gptengineer-badge, [class*="badge"], [id*="badge"], a[href*="lovable"]',
-          );
-          if (shadowBadge) el.remove();
-        }
-      });
-    };
-
-    purgeBadge();
-
-    const observer = new MutationObserver(purgeBadge);
-    if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
-    }
-
-    const interval = setInterval(purgeBadge, 200);
-
-    return () => {
-      observer.disconnect();
-      clearInterval(interval);
-    };
-  }, []);
-
-  useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
@@ -235,6 +192,7 @@ function RootComponent() {
       <ThemeProvider>
         <NetworkBanner />
         <NativeAuthBridge />
+        <NativeExperience />
         <Outlet />
         <Toaster position="top-center" />
       </ThemeProvider>

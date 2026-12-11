@@ -16,3 +16,8 @@
 - Image creation and regeneration use one direct Flux engine without user keys; preserve historical gallery records and storage key to avoid losing saved images.
 
 - Chat tries the selected compatible provider first, then fast alternatives; SDK Gateway is terminal and never timed out/replayed to avoid duplicate billed generations.
+
+- Native image attachments use Capacitor Camera Photo Picker and camera with browser input fallback; requesting only camera access avoids broad gallery permissions.
+- Optional local reminders use stable owned IDs, inexact quiet schedules and a persisted opt-in; cancel only those IDs to preserve unrelated notifications.
+- GitHub Android builds copy the immersive MainActivity after platform generation; hide system bars on resume/focus while leaving keyboard and swipe navigation available.
+- Use intent route preloading and CSS badge hiding without periodic whole-DOM scans to keep Android interactions responsive.

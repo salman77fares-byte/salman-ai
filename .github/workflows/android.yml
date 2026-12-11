@@ -40,6 +40,10 @@ jobs:
         npx cap add android
         npx cap sync android
 
+    - name: Native Fullscreen Activity
+      run: |
+        cp scripts/android/MainActivity.java android/app/src/main/java/com/salman/ai/MainActivity.java
+
     - name: Android Permissions
       run: |
         MANIFEST=android/app/src/main/AndroidManifest.xml

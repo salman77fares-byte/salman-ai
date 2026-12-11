@@ -31,8 +31,8 @@ export function NetworkBanner() {
   return (
     <div
       role="status"
-      className={`fixed inset-x-0 top-0 z-[100] flex items-center justify-center gap-2 px-3 pb-1.5 pt-[calc(env(safe-area-inset-top)+6px)] text-xs font-bold ${
-        online ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"
+      className={`fixed inset-x-0 bottom-0 z-[100] pointer-events-none flex items-center justify-center gap-2 px-3 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+6px)] text-xs font-bold ${
+        online ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground"
       }`}
     >
       {online ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}

@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowRight,
   Brain,
+  Bell,
   ChevronDown,
   ExternalLink,
   Info,
@@ -22,6 +23,7 @@ import { clearAllConversations } from "@/lib/chat.functions";
 import { ENGINE_OPTIONS, ENGINE_STORAGE_KEY, type EngineId } from "@/lib/engines";
 import { SALMAN_PROJECTS } from "@/lib/projects";
 import { useTheme } from "@/lib/theme";
+import { supportsLocalNotifications, remindersEnabled, setLocalReminders } from "@/lib/local-notifications";
 
 export const Route = createFileRoute("/settings")({
   ssr: false,
@@ -97,8 +99,28 @@ function SettingsPage() {
   const [replyLang, setReplyLang] = useState("auto");
   const [fontScale, setFontScale] = useState("medium");
   const clearFn = useServerFn(clearAllConversations);
+  const [nativeNotifications, setNativeNotifications] = useState(false);
+  const [notificationsOn, setNotificationsOn] = useState(false);
+  const [notificationsBusy, setNotificationsBusy] = useState(false);
+
+  const changeNotifications = async (enabled: boolean) => {
+    if (notificationsBusy) return;
+    setNotificationsBusy(true);
+    try {
+      const result = await setLocalReminders(enabled);
+      if (result === "enabled" || result === "disabled") {
+        setNotificationsOn(result === "enabled");
+        toast.success(result === "enabled" ? "تم تفعيل اقتراحات خفيفة كل ثلاثة أيام مساءً." : "تم إيقاف الاقتراحات.");
+      } else if (result === "denied") {
+        toast.error("الإشعارات غير مسموحة. يمكنك السماح بها من إعدادات التطبيق على جهازك.");
+      } else toast.info("الإشعارات المحلية متاحة في تطبيق أندرويد المحدّث.");
+    } catch { toast.error("تعذّر تحديث الإشعارات. حاول مجدداً."); }
+    finally { setNotificationsBusy(false); }
+  };
 
   useEffect(() => {
+    setNativeNotifications(supportsLocalNotifications());
+    setNotificationsOn(remindersEnabled());
     const e = localStorage.getItem(ENGINE_STORAGE_KEY) as EngineId | null;
     if (e && ENGINE_OPTIONS.some((o) => o.id === e)) setEngine(e);
     setReplyLang(localStorage.getItem("salman-reply-lang") ?? "auto");
@@ -193,6 +215,24 @@ function SettingsPage() {
               <option value="large">كبير</option>
             </select>
           </Row>
+        </Category>
+
+        <Category
+          icon={<Bell className="size-5" />}
+          title="الإشعارات"
+          subtitle="اقتراحات ودية وخفيفة"
+          open={open === "notifications"}
+          onToggle={() => toggle("notifications")}
+        >
+          <Row label="اقتراحات سلمان">
+            <Switch aria-label="اقتراحات سلمان" checked={notificationsOn}
+              disabled={!nativeNotifications || notificationsBusy}
+              onCheckedChange={(enabled) => void changeNotifications(enabled)} />
+          </Row>
+          <p className="text-xs leading-6 text-muted-foreground">
+            {nativeNotifications ? "إشعار هادئ كل ثلاثة أيام الساعة 6 مساءً بتوقيت جهازك. يمكنك إيقافه في أي وقت."
+              : "متاحة في تطبيق أندرويد بعد تثبيت النسخة المحدّثة."}
+          </p>
         </Category>
 
         <Category

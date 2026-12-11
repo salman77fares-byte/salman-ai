@@ -1,3 +1,4 @@
+import { hasNativePhotoPicker, pickNativePhoto, photoAttachment, type PhotoSource } from "@/lib/native-photos";
 import { speechConstructor, speechSnapshot, mergeDictation, type SpeechRecognizer } from "@/lib/voice-input";
 import { imageFileToDataUrl } from "@/lib/image-compress";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -104,7 +105,10 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
   const fetchMessages = useServerFn(getConversationMessages);
   const { data: storedMessages, isPending: messagesPending } = useQuery({
     queryKey: ["messages", conversationId],
-    queryFn: () => fetchMessages({ data: { conversationId: conversationId! } }),
+    queryFn: () => {
+      if (!conversationId) throw new Error("Missing conversation");
+      return fetchMessages({ data: { conversationId } });
+    },
     enabled: Boolean(session && conversationId),
     staleTime: 1000 * 60 * 15,
   });
@@ -459,6 +463,44 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
     }, 80);
   };
 
+  const openPhotoPicker = async (source: PhotoSource) => {
+    setAttachMenuOpen(false);
+    if (isProcessingFile || isSending) return;
+    if (!hasNativePhotoPicker()) {
+      (source === "camera" ? cameraInputRef : galleryInputRef).current?.click();
+      return;
+    }
+    setIsProcessingFile(true);
+    setProcessingLabel(source === "camera" ? "جارِ فتح الكاميرا..." : "جارِ فتح الاستديو...");
+    try {
+      const photo = await pickNativePhoto(source);
+      if (photo) setSelectedFile(photo);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذّر فتح الصور. حاول مجدداً.");
+    } finally { setIsProcessingFile(false); }
+  };
+
+  useEffect(() => {
+    if (!hasNativePhotoPicker()) return;
+    let disposed = false;
+    let remove: (() => void) | undefined;
+    void import("@capacitor/app").then(async ({ App }) => {
+      if (disposed) return;
+      const handle = await App.addListener("appRestoredResult", result => {
+        if (result.pluginId !== "Camera" || result.methodName !== "getPhoto") return;
+        setIsProcessingFile(false);
+        if (!result.success) return;
+        const photo = result.data;
+        if (typeof photo?.dataUrl !== "string") return;
+        try { setSelectedFile(photoAttachment(photo.dataUrl, photo.format)); }
+        catch { toast.error("تعذّرت استعادة الصورة. اخترها مجدداً."); }
+      });
+      if (disposed) { void handle.remove(); return; }
+      remove = () => void handle.remove();
+    }).catch(() => undefined);
+    return () => { disposed = true; remove?.(); };
+  }, []);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -496,7 +538,7 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
             }),
         )
         .then((dataUrl) => {
-          setSelectedFile({ name, type: "image/jpeg", url: dataUrl, base64: dataUrl });
+          setSelectedFile({ name, type: dataUrl.slice(5, dataUrl.indexOf(";")), url: dataUrl, base64: dataUrl });
         })
         .catch(() => toast.error("تعذّرت قراءة الصورة"))
         .finally(() => setIsProcessingFile(false));
@@ -810,29 +852,28 @@ export function ChatScreen({ conversationId }: { conversationId?: string }) {
           <div className={`flex items-end gap-2 w-full ${listening ? "hidden" : ""}`}>
             <div className="relative flex flex-1 items-center">
               <input type="file" ref={cameraInputRef} onChange={handleFileChange} className="hidden" accept="image/*" capture="environment" />
-              <input type="file" ref={galleryInputRef} onChange={handleFileChange} className="hidden" accept="image/*,video/*" />
+              <input type="file" ref={galleryInputRef} onChange={handleFileChange} className="hidden" accept="image/*" />
               <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="*/*" />
               {attachMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setAttachMenuOpen(false)} />
                   <div className="absolute bottom-full right-0 z-30 mb-3 w-44 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 p-1 shadow-xl">
                     {[
-                      { label: "الكاميرا", icon: Camera, ref: cameraInputRef },
-                      { label: "الاستديو", icon: ImageIcon, ref: galleryInputRef },
-                      { label: "الملفات", icon: FileText, ref: fileInputRef },
-                    ].map(({ label, icon: Icon, ref }) => (
-                      <button
+                      { label: "الكاميرا", icon: Camera, action: () => void openPhotoPicker("camera") },
+                      { label: "الاستديو", icon: ImageIcon, action: () => void openPhotoPicker("gallery") },
+                      { label: "الملفات", icon: FileText, action: () => { setAttachMenuOpen(false); fileInputRef.current?.click(); } },
+                    ].map(({ label, icon: Icon, action }) => (
+                      <Button
                         key={label}
                         type="button"
-                        onClick={() => {
-                          setAttachMenuOpen(false);
-                          ref.current?.click();
-                        }}
+                        variant="ghost"
+                        disabled={isProcessingFile || isSending}
+                        onClick={action}
                         className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-200 hover:bg-slate-800"
                       >
                         <Icon className="size-4 text-[#2dd4bf]" />
                         {label}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </>
